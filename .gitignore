@@ -1,0 +1,22 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Streamlit secrets & local config
+.streamlit/secrets.toml
+
+# Local / generated media outputs
+*.mp4
+nashik_heat.html
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
