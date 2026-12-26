@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html as html_lib
+import json
 import math
 from datetime import date
 from typing import Any
@@ -1099,8 +1100,37 @@ def inject_styles() -> None:
 # ---------------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
 def init_earth_engine() -> bool:
-    """Initialize Earth Engine once per app process."""
-    ee.Initialize(project=EE_PROJECT_ID)
+    """Initialize Earth Engine using Streamlit Secrets (cloud) or local credentials."""
+    sa_info: dict[str, Any] | None = None
+    project_id = EE_PROJECT_ID
+
+    try:
+        if "EE_PROJECT_ID" in st.secrets:
+            project_id = str(st.secrets["EE_PROJECT_ID"]).strip() or EE_PROJECT_ID
+        if "gcp_service_account" in st.secrets:
+            sa_info = dict(st.secrets["gcp_service_account"])
+        elif "EE_SERVICE_ACCOUNT_JSON" in st.secrets:
+            raw_json = st.secrets["EE_SERVICE_ACCOUNT_JSON"]
+            sa_info = json.loads(raw_json) if isinstance(raw_json, str) else dict(raw_json)
+    except Exception:
+        # No local secrets.toml file — fall back to local Earth Engine credentials
+        sa_info = None
+
+    if sa_info:
+        service_email = sa_info.get("client_email")
+        if not service_email:
+            raise RuntimeError(
+                "Earth Engine service account secret is missing 'client_email'."
+            )
+        creds = ee.ServiceAccountCredentials(
+            email=service_email,
+            key_data=json.dumps(sa_info),
+        )
+        proj = str(sa_info.get("project_id") or project_id)
+        ee.Initialize(credentials=creds, project=proj)
+        return True
+
+    ee.Initialize(project=project_id)
     return True
 
 
@@ -3081,10 +3111,12 @@ def render_results(
         )
         if "No clear Landsat" in str(exc):
             friendly_hint = "Satellite imagery was too cloudy during the search window. Try another city or radius."
-        elif "not initialized" in str(exc).lower() or "credentials" in str(exc).lower():
+        elif any(k in str(exc).lower() for k in ("not initialized", "credentials", "authorize access", "authenticate")):
             friendly_hint = (
                 f"Earth Engine authentication could not be loaded for project <code>{EE_PROJECT_ID}</code>. "
-                "Run <code>earthengine authenticate</code> in your terminal and try again."
+                "<strong>Local:</strong> run <code>earthengine authenticate</code> in your terminal. "
+                "<strong>Streamlit Cloud:</strong> add your Google Cloud service account under "
+                "<em>Settings &rarr; Secrets</em> as <code>[gcp_service_account]</code>."
             )
 
         _render_html(
